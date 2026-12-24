@@ -12,6 +12,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.main import app
+from app.llm_client import _response_cache
 
 
 # ── Deterministic canned agent responses (keyed by agent label) ────────────────
@@ -115,6 +116,10 @@ def _canned_for_label(label: str) -> dict:
 def mock_llm(monkeypatch):
     """Replace the Gemini network layer with deterministic canned JSON."""
     from app import llm_client
+
+    # Clear the LLM response cache so each test starts with a clean slate and
+    # cached responses from a previous test never leak into the current one.
+    _response_cache.clear()
 
     async def fake_request(label, system_prompt, user_content, t0):
         resolved = llm_client._agent_label(system_prompt)

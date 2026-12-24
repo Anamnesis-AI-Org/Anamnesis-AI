@@ -6,9 +6,12 @@ environments without credentials (for example, test collection). If Gemini is
 unavailable, calls fail fast with ``AgentResponseError``.
 """
 
+import asyncio
+import hashlib
 import json
 import logging
 import time
+from collections import OrderedDict
 
 from google import genai
 from google.genai import types
@@ -19,6 +22,11 @@ logger = logging.getLogger(__name__)
 
 _model: str = GEMINI_MODEL
 _client: "genai.Client | None" = None
+
+# Bounded in-memory cache for identical LLM requests (avoids duplicate API
+# calls for repeated prompts within a long-lived process).
+_response_cache: "OrderedDict[str, dict]" = OrderedDict()
+_CACHE_MAX_ENTRIES = 128
 
 
 class AgentResponseError(Exception):
@@ -179,13 +187,17 @@ async def _request_with_failover(
             last_exc = exc
             elapsed = time.perf_counter() - t0
             if idx < len(models) and _is_retryable_model_error(exc):
+                # Exponential backoff before switching model on transient failures.
+                backoff = min(2.0 ** idx, 10.0)
                 logger.warning(
-                    "call_agent │ agent=%-12s model=%s failed (retryable) elapsed=%.4fs error=%s; switching model",
+                    "call_agent │ agent=%-12s model=%s failed (retryable) elapsed=%.4fs error=%s; backing off %.1fs then switching model",
                     label,
                     model_name,
                     elapsed,
                     exc,
+                    backoff,
                 )
+                await asyncio.sleep(backoff)
                 continue
 
             logger.error(
@@ -249,49 +261,76 @@ async def _retry_request_with_failover(
     raise AgentResponseError(f"Retry API call failed across configured models: {last_exc}") from last_exc
 
 
+def _cache_key(label: str, system_prompt: str, user_content: str) -> str:
+    """Build a deterministic cache key for an LLM request."""
+    h = hashlib.sha256()
+    h.update(label.encode("utf-8"))
+    h.update(b"|")
+    h.update(system_prompt.encode("utf-8"))
+    h.update(b"|")
+    h.update(user_content.encode("utf-8"))
+    return h.hexdigest()
+
+
+def _cache_get(key: str) -> dict | None:
+    if key in _response_cache:
+        # Move to end (LRU behavior).
+        _response_cache.move_to_end(key)
+        return _response_cache[key]
+    return None
+
+
+def _cache_put(key: str, value: dict) -> None:
+    _response_cache[key] = value
+    if len(_response_cache) > _CACHE_MAX_ENTRIES:
+        _response_cache.popitem(last=False)
+
+
 def _agent_label(system_prompt: str) -> str:
     """Derive a short agent name from the system prompt for log messages.
 
-    NOTE: 'participation-routing', 'critic', 'causal', and 'assumption' are
-    checked before other agents because their prompts contain other agent
-    names in their bodies.
+    Uses specific, unique phrases from each system prompt to avoid false
+    matches (e.g. ``critical`` contains ``critic``, and critic prompts mention
+    ``assumptions``).
     """
     p = system_prompt.lower()
-    if "participation-routing" in p:
+    if "participation-routing planner" in p:
         return "router"
     if "lead counterfactual researcher" in p:
         return "qa"
     if "structured research debate" in p:
         return "debate"
-    if "decomposer" in p:
+    if "search query optimizer" in p:
         return "decomposer"
-    if "orchestrator" in p or "parse" in p:
+    if "you are the orchestrator" in p:
         return "orchestrator"
-    if "causal" in p:
-        return "causal"
-    if "assumption" in p:
+    if "you are the assumption registry agent" in p:
         return "assumption"
-    if "fact-checking" in p or "grounding" in p:
-        return "validator"
-    if "critic" in p:
+    if "you are the critic agent" in p:
         return "critic"
-    if "climate" in p:
+    if "you are the causal inference agent" in p:
+        return "causal"
+    if "you are the fact-checking agent" in p:
+        return "validator"
+    if "you are the report narrator" in p:
+        return "narrator"
+    if "you are the climate agent" in p:
         return "climate"
-    if "historian" in p:
+    if "you are the historian agent" in p:
         return "historian"
-    if "economist" in p:
+    if "you are the economist agent" in p:
         return "economist"
-    if "technology" in p:
+    if "you are the technology agent" in p:
         return "technology"
-    if "society" in p:
+    if "you are the society agent" in p:
         return "society"
-    if "political" in p:
+    if "you are the political agent" in p:
         return "political"
-    if "energy" in p:
+    if "you are the energy agent" in p:
         return "energy"
-    if "healthcare" in p:
+    if "you are the healthcare agent" in p:
         return "healthcare"
-    if "demographics" in p:
+    if "you are the demographics agent" in p:
         return "demographics"
     return "agent"
 
@@ -313,6 +352,15 @@ async def call_agent(system_prompt: str, user_content: str) -> dict:
     """
     label = _agent_label(system_prompt)
     mode = "REAL"
+
+    # Check cache for an identical prior response (avoids duplicate API calls).
+    ck = _cache_key(label, system_prompt, user_content)
+    cached = _cache_get(ck)
+    if cached is not None:
+        logger.info(
+            "call_agent │ agent=%-12s CACHE HIT — returning stored response", label
+        )
+        return cached
 
     try:
         from app.telemetry import broadcast_log
@@ -349,6 +397,7 @@ async def call_agent(system_prompt: str, user_content: str) -> dict:
             "call_agent │ agent=%-12s JSON parsed OK  keys=%s  elapsed=%.4fs",
             label, list(result.keys()), elapsed,
         )
+        _cache_put(ck, result)
         return result
     except json.JSONDecodeError:
         logger.warning(
@@ -395,6 +444,7 @@ async def call_agent(system_prompt: str, user_content: str) -> dict:
             "keys=%s  total_elapsed=%.4fs",
             label, list(result.keys()), elapsed_total,
         )
+        _cache_put(ck, result)
         return result
     except json.JSONDecodeError as exc:
         snippet = retry_raw[:200]

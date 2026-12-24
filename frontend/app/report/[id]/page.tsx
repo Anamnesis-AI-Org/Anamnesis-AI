@@ -57,6 +57,28 @@ function PrintSectionTitle({ children }: { children: string }) {
   );
 }
 
+// Simulation progress tracking
+const SIMULATION_STAGES = [
+  "routing",
+  "historian",
+  "economist",
+  "technology",
+  "society",
+  "climate",
+  "political",
+  "energy",
+  "healthcare",
+  "demographics",
+  "critic",
+  "narrator",
+];
+
+interface SimulationProgress {
+  currentStage: string;
+  completedStages: string[];
+  stageProgress: Record<string, boolean>;
+}
+
 const DEBATE_AGENTS = [
   "historian",
   "economist",
@@ -216,6 +238,11 @@ export default function ReportPage() {
   const [activeTab, setActiveTab] = useState<"synthesis" | "timeline" | "tree" | "causal" | "discussions" | "sources" | "exploration">("synthesis");
   const [isMock, setIsMock] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const [simulationProgress, setSimulationProgress] = useState<SimulationProgress>({
+    currentStage: "routing",
+    completedStages: [],
+    stageProgress: {} as Record<string, boolean>,
+  });
 
   // Exploration Lab state (Q&A, debate, parameter adjustment)
   const [question, setQuestion] = useState("");
@@ -482,11 +509,181 @@ export default function ReportPage() {
               <section className="rounded-2xl glass-panel p-8 shadow-2xl space-y-4">
                 <div className="flex items-center gap-2 text-mono-label text-cyan-400">
                   <FileText className="h-3.5 w-3.5" />
-                  <span>Scenario Abstract Summary</span>
+                  <span>
+                    {report.critic_validation_status === "incomplete"
+                      ? "Executive Summary (critic validation incomplete)"
+                      : "Executive Summary"}
+                  </span>
                 </div>
-                <h1 className="text-2xl sm:text-3xl font-extrabold leading-snug text-white">
-                  {report.scenario_summary}
-                </h1>
+                {report.executive_summary ? (
+                  <>
+                    <h1 className="text-2xl sm:text-3xl font-extrabold leading-snug text-white">
+                      {report.executive_summary}
+                    </h1>
+                    <p className="text-xs text-slate-400 font-mono uppercase tracking-wider">
+                      Scenario: {report.scenario_summary}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h1 className="text-2xl sm:text-3xl font-extrabold leading-snug text-white">
+                      {report.scenario_summary}
+                    </h1>
+                    <p className="text-xs text-slate-500 font-mono uppercase tracking-wider">
+                      Executive summary not generated for this report.
+                    </p>
+                  </>
+                )}
+                {/* Key Findings */}
+                {report.key_findings && report.key_findings.length > 0 && (
+                  <section className="mt-6 space-y-3">
+                    <div className="flex items-center gap-2 text-mono-label text-cyan-400">
+                      <Check className="h-3.5 w-3.5" />
+                      <span>Key Findings</span>
+                    </div>
+                    <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                      {report.key_findings.map((finding, idx) => {
+                        const confColor =
+                          finding.confidence_level === "high"
+                            ? "text-emerald-400 border-emerald-500/20 bg-emerald-950/10"
+                            : finding.confidence_level === "medium"
+                            ? "text-amber-400 border-amber-500/20 bg-amber-950/10"
+                            : "text-rose-400 border-rose-500/20 bg-rose-950/10";
+                        const basisColor =
+                          finding.evidence_basis === "retrieved"
+                            ? "text-cyan-400"
+                            : finding.evidence_basis === "assumed"
+                            ? "text-amber-400"
+                            : "text-slate-400";
+                        return (
+                          <div
+                            key={idx}
+                            className={`p-4 rounded-xl border border-white/5 bg-slate-950/40 flex flex-col gap-2 ${confColor}`}
+                          >
+                            <div className="flex items-center gap-1">
+                              <span className="text-[8px] font-bold uppercase tracking-wider">{finding.topic}</span>
+                              <span className={`text-[9px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${confColor.split(" ")[0]}`}>
+                                {finding.confidence_level}
+                              </span>
+                            </div>
+                            <p className="text-sm font-light text-slate-200 leading-relaxed">
+                              {finding.finding}
+                            </p>
+                            <span className={`text-[9px] font-mono uppercase tracking-wider ${basisColor}`}>
+                              Evidence: {finding.evidence_basis}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+
+                {/* Known Facts */}
+                {report.known_facts && report.known_facts.length > 0 && (
+                  <section className="mt-6 space-y-3">
+                    <div className="flex items-center gap-2 text-mono-label text-cyan-400">
+                      <Shield className="h-3.5 w-3.5" />
+                      <span>Known Facts &amp; Reference Evidence</span>
+                    </div>
+                    <ul className="list-inside list-disc space-y-2 text-sm text-slate-300 font-light leading-relaxed">
+                      {report.known_facts.map((fact, idx) => (
+                        <li key={idx}>{fact}</li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+
+                {/* Assumptions Introduced */}
+                {report.assumptions_introduced && report.assumptions_introduced.length > 0 && (
+                  <section className="mt-6 space-y-3">
+                    <div className="flex items-center gap-2 text-mono-label text-amber-400">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      <span>System Assumptions</span>
+                    </div>
+                    <ul className="list-inside list-disc space-y-2 text-sm text-slate-300 font-light leading-relaxed">
+                      {report.assumptions_introduced.map((a, idx) => (
+                        <li key={idx}>{a}</li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+
+                {/* Alternative Perspectives */}
+                {report.alternative_perspectives && report.alternative_perspectives.length > 0 && (
+                  <section className="mt-6 space-y-3">
+                    <div className="flex items-center gap-2 text-mono-label text-violet-400">
+                      <Scale className="h-3.5 w-3.5" />
+                      <span>Alternative Perspectives</span>
+                    </div>
+                    <ul className="list-inside list-disc space-y-2 text-sm text-slate-300 font-light leading-relaxed">
+                      {report.alternative_perspectives.map((p, idx) => (
+                        <li key={idx}>{p}</li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+
+                {/* Counterfactual Scenarios */}
+                {report.counterfactual_scenarios && report.counterfactual_scenarios.length > 0 && (
+                  <section className="mt-6 space-y-3">
+                    <div className="flex items-center gap-2 text-mono-label text-slate-400">
+                      <Globe className="h-3.5 w-3.5" />
+                      <span>Counterfactual Scenario</span>
+                    </div>
+                    <ul className="list-inside list-disc space-y-2 text-sm text-slate-300 font-light leading-relaxed">
+                      {report.counterfactual_scenarios.map((s, idx) => (
+                        <li key={idx}>{s}</li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+
+                {/* Conflicting Interpretations */}
+                {report.conflicting_interpretations && report.conflicting_interpretations.length > 0 && (
+                  <section className="mt-6 space-y-3 border-l-2 border-rose-500/30 pl-4">
+                    <div className="flex items-center gap-2 text-mono-label text-rose-400">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      <span>Conflicting Interpretations &amp; Uncertainties</span>
+                    </div>
+                    <ul className="list-inside list-disc space-y-2 text-sm text-slate-300 font-light leading-relaxed">
+                      {report.conflicting_interpretations.map((c, idx) => (
+                        <li key={idx}>{c}</li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+
+                {/* Limitations */}
+                {report.limitations && report.limitations.length > 0 && (
+                  <section className="mt-6 space-y-3 border-l-2 border-slate-500/30 pl-4">
+                    <div className="flex items-center gap-2 text-mono-label text-slate-400">
+                      <Info className="h-3.5 w-3.5" />
+                      <span>Report Limitations</span>
+                    </div>
+                    <ul className="list-inside list-disc space-y-2 text-sm text-slate-300 font-light leading-relaxed">
+                      {report.limitations.map((l, idx) => (
+                        <li key={idx}>{l}</li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+
+                {/* Critic validation status */}
+                {report.critic_validation_status === "incomplete" && (
+                  <section className="mt-6 rounded-xl border border-rose-500/30 bg-rose-900/10 p-4 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className="h-4 w-4 text-rose-400" />
+                      <span className="text-xs font-bold uppercase tracking-wider text-rose-400">
+                        Critic validation incomplete
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-400 font-light leading-relaxed">
+                      The Critic stage did not complete full validation. Review risk notes and confidence
+                      scores carefully before relying on conclusions.
+                    </p>
+                  </section>
+                )}
               </section>
 
               {/* Advanced Scoring Gauges */}
@@ -578,18 +775,33 @@ export default function ReportPage() {
                 </div>
 
                 <div className="grid gap-6 md:grid-cols-2">
-                  {report.agent_outputs.map((agent: AgentOutputSummary, index: number) => (
-                    <div
-                      key={`${agent.agent_name}-${index}`}
-                      className="rounded-xl border border-white/5 bg-slate-950/45 p-5 shadow-inner hover:border-white/10 transition-colors duration-300"
-                    >
-                      <div className="mb-3 flex items-center justify-between border-b border-white/5 pb-2">
-                        <p className="font-semibold text-cyan-200 text-xs tracking-wide">{formatAgentName(agent.agent_name)} Agent</p>
-                        <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-slate-500">Domain Briefing</span>
+                  {report.agent_outputs.map((agent: AgentOutputSummary, index: number) => {
+                    const conf = report.agent_confidences?.find((c) => c.agent_name === agent.agent_name);
+                    const score = conf?.confidence_score ?? 0;
+                    const confColor =
+                      score >= 75
+                        ? "text-emerald-400 border-emerald-500/20 bg-emerald-950/10"
+                        : score >= 50
+                        ? "text-amber-400 border-amber-500/20 bg-amber-950/10"
+                        : "text-rose-400 border-rose-500/20 bg-rose-950/10";
+                    return (
+                      <div
+                        key={`${agent.agent_name}-${index}`}
+                        className="rounded-xl border border-white/5 bg-slate-950/45 p-5 shadow-inner hover:border-white/10 transition-colors duration-300"
+                      >
+                        <div className="mb-3 flex items-center justify-between border-b border-white/5 pb-2">
+                          <div className="flex items-center gap-2">
+                            <p className="font-semibold text-cyan-200 text-xs tracking-wide">{formatAgentName(agent.agent_name)} Agent</p>
+                            <span className={`text-[9px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${confColor}`}>
+                              {score}% confidence
+                            </span>
+                          </div>
+                          <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-slate-500">Domain Briefing</span>
+                        </div>
+                        <p className="text-xs leading-relaxed text-slate-400 font-light">{agent.analysis_text}</p>
                       </div>
-                      <p className="text-xs leading-relaxed text-slate-400 font-light">{agent.analysis_text}</p>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
 

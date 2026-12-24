@@ -46,6 +46,13 @@ export interface GroundingValidation {
   explanation: string;
 }
 
+export interface KeyFinding {
+  topic: string;
+  finding: string;
+  confidence_level: "high" | "medium" | "low";
+  evidence_basis: "retrieved" | "assumed" | "projected";
+}
+
 export interface FinalReport {
   scenario_summary: string;
   alternate_timeline: UnifiedTimelineEvent[];
@@ -62,6 +69,16 @@ export interface FinalReport {
   grounding_validations?: GroundingValidation[];
   uncertainty_score?: number;
   calibration_score?: number;
+  // Enhanced report hierarchy
+  executive_summary?: string;
+  key_findings?: KeyFinding[];
+  known_facts?: string[];
+  assumptions_introduced?: string[];
+  alternative_perspectives?: string[];
+  counterfactual_scenarios?: string[];
+  conflicting_interpretations?: string[];
+  limitations?: string[];
+  critic_validation_status?: "complete" | "incomplete";
 }
 
 export type ScenarioStatus = "pending" | "running" | "done" | "error";

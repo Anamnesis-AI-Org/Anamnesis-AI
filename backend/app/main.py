@@ -80,6 +80,24 @@ async def lifespan(app: FastAPI):
             await session.commit()
         except Exception as e:
             logger.info("Self-healing migration calibration_score ignored/failed: %s", e)
+        for col, sqltype in (
+            ("executive_summary", "TEXT DEFAULT ''"),
+            ("key_findings", "JSON DEFAULT '[]'"),
+            ("known_facts", "JSON DEFAULT '[]'"),
+            ("assumptions_introduced", "JSON DEFAULT '[]'"),
+            ("alternative_perspectives", "JSON DEFAULT '[]'"),
+            ("counterfactual_scenarios", "JSON DEFAULT '[]'"),
+            ("conflicting_interpretations", "JSON DEFAULT '[]'"),
+            ("limitations", "JSON DEFAULT '[]'"),
+            ("critic_validation_status", "VARCHAR(20) DEFAULT 'complete'"),
+        ):
+            try:
+                await session.execute(
+                    text(f"ALTER TABLE final_report ADD COLUMN {col} {sqltype}")
+                )
+                await session.commit()
+            except Exception as e:
+                logger.info("Self-healing migration %s ignored/failed: %s", col, e)
     logger.info("Database tables created / verified")
     yield
 
@@ -453,6 +471,15 @@ async def get_scenario_report(
                 "grounding_validations": report.grounding_validations or [],
                 "uncertainty_score": report.uncertainty_score or 0.0,
                 "calibration_score": report.calibration_score or 100,
+                "executive_summary": report.executive_summary or "",
+                "key_findings": report.key_findings or [],
+                "known_facts": report.known_facts or [],
+                "assumptions_introduced": report.assumptions_introduced or [],
+                "alternative_perspectives": report.alternative_perspectives or [],
+                "counterfactual_scenarios": report.counterfactual_scenarios or [],
+                "conflicting_interpretations": report.conflicting_interpretations or [],
+                "limitations": report.limitations or [],
+                "critic_validation_status": report.critic_validation_status or "complete",
             }
         )
     except HTTPException:

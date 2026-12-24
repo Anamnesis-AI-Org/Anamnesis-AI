@@ -45,9 +45,9 @@ async def validate_agent_grounding(agent_output: AgentOutputSummary, retrieved_d
         logger.warning("Grounding validation failed for agent %s: %s", agent_output.agent_name, exc)
         return GroundingValidation(
             agent_name=agent_output.agent_name,
-            grounding_score=100,  # Graceful fallback
-            unsupported_claims=[],
-            explanation=f"Fact-checking engine encountered an error: {exc}"
+            grounding_score=0,  # Never fabricate "fully grounded" on failure
+            unsupported_claims=[f"Grounding check could not be completed: {exc}"],
+            explanation=f"Fact-checking engine encountered an error; no evidence could be verified: {exc}"
         )
 
 

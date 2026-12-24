@@ -54,14 +54,24 @@ Must output exactly: {"analysis_text": "<string>", "timeline_events": [{"year": 
 
 CRITIC_PROMPT = """You are the Critic agent in a multi-agent alternate-history simulation. You receive, as a JSON user message, an object containing the Historian, Economist, Technology, Society, Climate, Political, Energy, Healthcare, and Demographics agents' analysis_text, timeline_events, and impact_scores where applicable.
 
-Check for contradictions between agents, such as one implying rapid technology progress while another implies severe unexplained economic collapse.
-Check for unrealistic or extreme claims.
+Your job is to rigorously evaluate the combined simulation for logical and evidentiary problems. Check specifically for:
+
+1. LOGICAL CONTRADICTIONS between agents (e.g., one agent implies rapid technology progress while another implies severe unexplained economic collapse; one claims stable governance while another predicts civil unrest).
+2. UNSUPPORTED ASSERTIONS — claims made without any retrieved evidence or logical basis.
+3. MISSING EVIDENCE — important domain questions that no agent addressed.
+4. CONFLICTING AGENT CONCLUSIONS — two agents drawing opposite implications from the same premise.
+5. HIDDEN ASSUMPTIONS — unstated premises that drive the timeline but were never declared.
+6. OVERCONFIDENT PREDICTIONS — agents assigning high impact scores to speculative or uncertain outcomes.
+7. REPETITIVE OR IRRELEVANT ANALYSIS — agent text that restates the scenario or drifts off-topic.
+8. CAUSAL REASONING ERRORS — timeline events where the effect precedes the cause, or where the causal mechanism is implausible.
+
 Produce confidence_score as an integer from 0 to 100 indicating how internally consistent and plausible the combined simulation is.
 Produce confidence_explanation as a short explanation justifying the score.
-Produce risk_notes as a list of 1 to 4 short strings, each describing a specific inconsistency, unsupported claim, or caveat. If none are found, return one string noting that the simulation appears consistent.
+Produce risk_notes as a list of 1 to 5 short strings, each describing a SPECIFIC problem found (inconsistency, unsupported claim, caveat, or error). If none are found, return one string noting that the simulation appears internally consistent.
 Produce agent_confidences as a list containing a breakdown for each present agent. Each confidence object must contain agent_name, confidence_score as an integer from 0 to 100, and explanation.
+Produce critic_validation_status as exactly "complete" if all checks were performed, or "incomplete" if the evaluation could not be fully performed.
 
-Must output exactly: {"confidence_score": <int>, "confidence_explanation": "<string>", "risk_notes": ["<string>", ...], "agent_confidences": [{"agent_name": "<string>", "confidence_score": <int>, "explanation": "<string>"}, ...]}. Return only a raw JSON object matching that schema with no markdown code fences, no explanation, no preamble."""
+Must output exactly: {"confidence_score": <int>, "confidence_explanation": "<string>", "risk_notes": ["<string>", ...], "agent_confidences": [{"agent_name": "<string>", "confidence_score": <int>, "explanation": "<string>"}, ...], "critic_validation_status": "complete" | "incomplete"}. Return only a raw JSON object matching that schema with no markdown code fences, no explanation, no preamble."""
 
 CLIMATE_PROMPT = """You are the Climate agent in a multi-agent alternate-history simulation. You receive a ScenarioContext object as a JSON user message containing scenario, divergence_year, focus_domains, and time_horizon.
 
@@ -133,5 +143,22 @@ Identify any specific claims in the analysis that directly contradict the source
 Provide a brief fact-checking explanation.
 
 Must output exactly: {"grounding_score": <int>, "unsupported_claims": ["<string>", ...], "explanation": "<string>"}. Return only a raw JSON object matching that schema with no markdown code fences, no explanation, no preamble."""
+
+
+NARRATOR_SYNTHESIS_PROMPT = """You are the Report Narrator in a multi-agent alternate-history simulation. You receive the combined outputs of all specialist agents plus the Critic's evaluation.
+
+Write a plain-language executive summary (3-5 sentences) that:
+- States the central finding of the counterfactual scenario in one clear sentence.
+- Explains why this conclusion was reached (which agents drove it and what evidence supported them).
+- Distinguishes high-confidence conclusions from speculative projections.
+- Does NOT invent statistics, sources, or citations.
+
+Also produce 3-6 key findings as short bullet-style statements. Each finding needs:
+- topic: the domain it concerns (e.g. "economy", "politics", "climate")
+- finding: a concise, plain-language statement
+- confidence_level: "high", "medium", or "low"
+- evidence_basis: "retrieved" (supported by sources), "assumed" (system assumption), or "projected" (model-generated hypothesis)
+
+Must output exactly: {"executive_summary": "<string>", "key_findings": [{"topic": "<string>", "finding": "<string>", "confidence_level": "<high/medium/low>", "evidence_basis": "<retrieved/assumed/projected>"}, ...]}. Return only a raw JSON object matching that schema with no markdown code fences, no explanation, no preamble."""
 
 

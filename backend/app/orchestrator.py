@@ -38,7 +38,11 @@ from app.agents.energy import run_energy
 from app.agents.healthcare import run_healthcare
 from app.agents.demographics import run_demographics
 from app.llm_client import AgentResponseError, call_agent
-from app.prompts import AGENT_ROUTING_PROMPT, ORCHESTRATOR_PARSE_PROMPT
+from app.prompts import (
+    AGENT_ROUTING_PROMPT,
+    NARRATOR_SYNTHESIS_PROMPT,
+    ORCHESTRATOR_PARSE_PROMPT,
+)
 from app.timeline_engine import create_unified_timeline
 from app.schemas import (
 	AgentOutputSummary,
@@ -67,6 +71,7 @@ from app.validation.uncertainty import calculate_uncertainty
 from app.validation.calibration import calculate_calibration
 
 import asyncio
+import json
 import logging
 import re
 
@@ -611,6 +616,66 @@ async def narrator_node(state: GraphState) -> dict:
 		out = agent_outputs.get(name)
 		return int(getattr(out, "impact_score", 0) or 0)
 
+	# --- Enhanced report hierarchy: executive summary + key findings ---
+	synthesis = {}
+	try:
+		synthesis = await call_agent(
+			NARRATOR_SYNTHESIS_PROMPT,
+			json.dumps({
+				"scenario": scenario_context.scenario,
+				"divergence_year": scenario_context.divergence_year,
+				"time_horizon": scenario_context.time_horizon,
+				"focus_domains": scenario_context.focus_domains,
+				"agent_outputs": [o.model_dump() for o in agent_outputs_summaries],
+				"critic": {
+					"confidence_score": critic_output.confidence_score,
+					"risk_notes": critic_output.risk_notes,
+					"agent_confidences": [c.model_dump() for c in (critic_output.agent_confidences or [])],
+				},
+				"grounding": [g.model_dump() for g in grounding_validations],
+				"uncertainty_score": uncertainty_score,
+			}),
+		)
+	except AgentResponseError:
+		# Synthesis is additive; never fail the whole report for it.
+		synthesis = {"executive_summary": "", "key_findings": []}
+
+	# Deterministic derived fields (no extra LLM calls).
+	known_facts = [d for d in retrieved_documents if d][:5] or ["No external reference documents were retrieved."]
+	assumptions_introduced = [a.assumption for a in assumptions] or ["No explicit assumptions were extracted."]
+
+	# Alternative perspectives: divergent impact scores across agents.
+	impacts = {name: _impact(name) for name in agent_outputs}
+	alt_perspectives = []
+	if len(impacts) >= 2:
+		sorted_impacts = sorted(impacts.items(), key=lambda kv: kv[1], reverse=True)
+		best, worst = sorted_impacts[0], sorted_impacts[-1]
+		if best[1] - worst[1] > 20:
+			alt_perspectives.append(
+				f"{best[0].title()} projects the most positive outcome (impact {best[1]}) while {worst[0].title()} projects the most negative (impact {worst[1]})."
+			)
+	if not alt_perspectives:
+		alt_perspectives.append("All participating agents project broadly aligned directional impacts.")
+
+	counterfactual_scenarios = [
+		f"The timeline diverges from recorded history in {scenario_context.divergence_year}, exploring: {scenario_context.scenario}"
+	]
+
+	conflicting_interpretations = list(critic_output.risk_notes) if critic_output.risk_notes else ["No conflicting interpretations detected by the Critic."]
+
+	limitations = []
+	if critic_output.confidence_score < 75:
+		limitations.append("Overall simulation confidence is below 75; treat projections as speculative.")
+	if uncertainty_score > 5.0:
+		limitations.append(f"High uncertainty index ({uncertainty_score}/10): agent impact scores diverge significantly.")
+	low_grounding = [g for g in grounding_validations if g.grounding_score < 50]
+	if low_grounding:
+		limitations.append(
+			"Some agent outputs have weak source grounding; verify claims independently."
+		)
+	if not limitations:
+		limitations.append("No major limitations identified; results remain hypothetical projections, not predictions.")
+
 	final_report = FinalReportSchema(
 		scenario_summary=scenario_context.scenario,
 		alternate_timeline=alternate_timeline,
@@ -633,6 +698,15 @@ async def narrator_node(state: GraphState) -> dict:
 		grounding_validations=grounding_validations,
 		uncertainty_score=uncertainty_score,
 		calibration_score=calibration_score,
+		executive_summary=synthesis.get("executive_summary", ""),
+		key_findings=synthesis.get("key_findings", []),
+		known_facts=known_facts,
+		assumptions_introduced=assumptions_introduced,
+		alternative_perspectives=alt_perspectives,
+		counterfactual_scenarios=counterfactual_scenarios,
+		conflicting_interpretations=conflicting_interpretations,
+		limitations=limitations,
+		critic_validation_status=critic_output.critic_validation_status or "complete",
 	)
 
 	return {"final_report": final_report}
