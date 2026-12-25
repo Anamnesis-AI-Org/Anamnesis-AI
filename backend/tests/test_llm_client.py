@@ -24,6 +24,39 @@ class TestParseJson:
 
 
 class TestCallAgent:
+    async def test_model_not_found_fails_over_without_backoff(self, monkeypatch):
+        from app import llm_client
+
+        monkeypatch.undo()
+        calls = []
+        sleeps = []
+
+        async def generate(model_name, system_prompt, user_content):
+            calls.append(model_name)
+            if model_name == "missing-model":
+                raise RuntimeError(
+                    "404 NOT_FOUND: model is not found or unsupported for generateContent"
+                )
+            return '{"ok": true}'
+
+        async def sleep(delay):
+            sleeps.append(delay)
+
+        monkeypatch.setattr(llm_client, "_ensure_configured", lambda: object())
+        monkeypatch.setattr(llm_client, "_generate_with_model", generate)
+        monkeypatch.setattr(
+            llm_client, "GEMINI_MODEL_CHAIN", ("missing-model", "working-model")
+        )
+        monkeypatch.setattr(llm_client.asyncio, "sleep", sleep)
+
+        result, model = await llm_client._request_with_failover(
+            "test", "system", "user", llm_client.time.perf_counter()
+        )
+
+        assert (result, model) == ('{"ok": true}', "working-model")
+        assert calls == ["missing-model", "working-model"]
+        assert sleeps == []
+
     async def test_returns_parsed_dict(self):
         result = await call_agent("You are the climate agent.", "What if test?")
         assert isinstance(result, dict)

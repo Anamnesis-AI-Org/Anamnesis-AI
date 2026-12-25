@@ -82,6 +82,12 @@ def _is_retryable_model_error(exc: Exception) -> bool:
     return any(marker in text for marker in retryable_markers)
 
 
+def _is_model_not_found_error(exc: Exception) -> bool:
+    """Return True when the configured model is unavailable to this API."""
+    text = str(exc).lower()
+    return any(marker in text for marker in ("404", "not_found", "not found"))
+
+
 def _ordered_models(preferred_model: str | None = None) -> list[str]:
     """Return model order, optionally prioritizing a specific model first."""
     if not preferred_model:
@@ -186,6 +192,16 @@ async def _request_with_failover(
         except Exception as exc:
             last_exc = exc
             elapsed = time.perf_counter() - t0
+            if idx < len(models) and _is_model_not_found_error(exc):
+                logger.warning(
+                    "call_agent │ agent=%-12s model=%s is unavailable elapsed=%.4fs error=%s; switching model",
+                    label,
+                    model_name,
+                    elapsed,
+                    exc,
+                )
+                continue
+
             if idx < len(models) and _is_retryable_model_error(exc):
                 # Exponential backoff before switching model on transient failures.
                 backoff = min(2.0 ** idx, 10.0)
@@ -239,9 +255,11 @@ async def _retry_request_with_failover(
         except Exception as exc:
             last_exc = exc
             elapsed = time.perf_counter() - t_retry
-            if idx < len(models) and _is_retryable_model_error(exc):
+            if idx < len(models) and (
+                _is_model_not_found_error(exc) or _is_retryable_model_error(exc)
+            ):
                 logger.warning(
-                    "call_agent │ agent=%-12s retry model=%s failed (retryable) elapsed=%.4fs error=%s; switching model",
+                    "call_agent │ agent=%-12s retry model=%s failed elapsed=%.4fs error=%s; switching model",
                     label,
                     model_name,
                     elapsed,
