@@ -154,8 +154,8 @@ Create `backend/.env`:
 DATABASE_URL=sqlite+aiosqlite:///./anamnesis.db
 
 GEMINI_API_KEY=your_gemini_key
-GEMINI_MODEL=gemini-flash-lite-latest
-GEMINI_FALLBACK_MODELS=gemini-3.5-flash-lite,gemini-flash-latest
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_FALLBACK_MODELS=gemini-3.1-flash-lite
 
 CORS_ORIGINS=http://localhost:3000
 ```
